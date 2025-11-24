@@ -1,3 +1,4 @@
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:grpc/grpc.dart';
 import 'package:inforest/app/data/generated/forest_service.pbgrpc.dart'; // 생성된 스텁
 
@@ -7,10 +8,11 @@ class ForestService {
   ForestServiceClient get client => _client;
 
   ForestService() {
+    dotenv.load(fileName: ".env");
     _channel = ClientChannel(
-      'localhost', // gRPC 서버 주소
-      port: 50051,
-      options: const ChannelOptions(
+      dotenv.env['GRPC_SERVER_ADDRESS'] ?? 'localhost', // gRPC 서버 주소
+      port: int.parse(dotenv.env['GRPC_SERVER_PORT'] ?? '50051'), // gRPC 서버 포트
+      options: ChannelOptions(
         credentials: ChannelCredentials.insecure(), // 개발용
       ),
     );

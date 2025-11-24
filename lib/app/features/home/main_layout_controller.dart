@@ -21,6 +21,21 @@ class MainLayoutNotifier extends Notifier<MainLayoutState> {
     return MainLayoutState();
   }
 
+  String getForestNameById(String forestId) {
+    try {
+      return state.forestList.firstWhere((forest) => forest.id == forestId).name;
+    } catch (e) {
+      return '';
+    }
+  }
+  String getForestDescriptionById(String forestId) {
+    try {
+      return state.forestList.firstWhere((forest) => forest.id == forestId).description;
+    } catch (e) {
+      return '';
+    }
+  }
+
   void setSelectedId(String selectedForestId) {
     state = state.copyWith(selectedForestId: selectedForestId);
   }
@@ -41,7 +56,7 @@ class MainLayoutNotifier extends Notifier<MainLayoutState> {
     try {
       return state.forestList.firstWhere((forest) => forest.id == state.selectedForestId);
     } catch (e) {
-      return Forest(id: '', name: '', depth: 0, numTrees: 0);
+      return Forest(id: '', name: '', depth: 0, numTrees: 0, description: '');
     }
   }
 }

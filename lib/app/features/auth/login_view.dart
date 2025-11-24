@@ -421,7 +421,6 @@ class _CustomTextField extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final loginState = ref.watch(loginStateProvider);
 
     return SizedBox(
       height: 48,
