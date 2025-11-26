@@ -4,11 +4,13 @@ import 'package:inforest/app/core/widgets/forest_detail.dart';
 
 
 class HomeView extends ConsumerWidget {
-  const HomeView({super.key});
+  final String? initialForestId;
+
+  const HomeView({super.key, this.initialForestId});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
   
-    return ForestDetailView();
+    return ForestDetailView(forestId: initialForestId);
   }
 }

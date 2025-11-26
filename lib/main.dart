@@ -20,11 +20,14 @@ void main() async {
     anonKey: dotenv.env['SUPABASE_ANON_KEY'] ?? '',
   );
 
+  
+
   // 3. SharedPreferences 미리 로드
   // 앱이 켜지고 나서 로딩하면 깜빡임이 생길 수 있으므로, 여기서 미리 로드합니다.
-  await Supabase.instance.client.auth.signOut(); // Supabase 클라이언트 초기화
   final prefs = await SharedPreferences.getInstance();
-  await prefs.clear(); // 기존 데이터 초기화 (테스트 용도)
+  prefs.clear(); // 디버그용: 매번 새로 시작할 때마다 초기화
+  
+  Supabase.instance.client.auth.signOut();
 
   runApp(
     // 4. ProviderScope로 앱 감싸기

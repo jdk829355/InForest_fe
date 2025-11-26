@@ -219,7 +219,7 @@ class LoginView extends ConsumerWidget {
                               loginState.email, 
                               loginState.password
                             );
-                            router.go(AppRoutes.home);
+                            router.go(AppRoutes.forestDetail.replaceFirst(':forestId',''));
                           },
                           child: authState.isLoading
                               ? const CupertinoActivityIndicator()

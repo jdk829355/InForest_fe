@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 // 기존 테마 파일 임포트
 import 'package:inforest/app/core/utils/themes.dart';
+import 'package:inforest/app/data/generated/forest_service.pb.dart';
 import 'package:inforest/app/providers/repository_providers.dart';
 
 class NewTreeDialog extends ConsumerStatefulWidget {
@@ -34,19 +35,20 @@ class _NewTreeDialogState extends ConsumerState<NewTreeDialog> {
     super.dispose();
   }
 
-  Future<void> createTree(String name, String url, String parentId) async {
-    await ref.read(forestRepositoryProvider).createTree(name, url, parentId);
+  Future<Tree?> createTree(String name, String url, String parentId) async {
+    final res = await ref.read(forestRepositoryProvider).createTree(name, url, parentId);
+    return res.tree; // Assuming the response has a 'tree' field
   }
 
   // '추가' 버튼 클릭 시 실행
-  Future<void> _onSubmit() async {
+  Future<Tree?> _onSubmit() async {
     // 1. 유효성 검사
     if (_urlController.text.isEmpty || _nameController.text.isEmpty) {
       // 간단한 스낵바 또는 경고 처리 (여기서는 생략)
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('모든 필드를 입력해주세요.')),
       );
-      return;
+      return null;
     }
 
     // 2. 로딩 상태 시작 (UI 업데이트)
@@ -57,7 +59,7 @@ class _NewTreeDialogState extends ConsumerState<NewTreeDialog> {
     try {
       // 3. createTree 호출 (비동기 대기)
       // 다이얼로그를 닫지 않고 기다립니다.
-      await createTree(
+      final newTree = await createTree(
         _nameController.text,
         _urlController.text,
         widget.parentId,
@@ -65,7 +67,7 @@ class _NewTreeDialogState extends ConsumerState<NewTreeDialog> {
 
       // 4. 성공 시 다이얼로그 닫기
       if (mounted) {
-        context.pop(true); // true를 반환하여 갱신 트리거 가능
+        context.pop(newTree); // true를 반환하여 갱신 트리거 가능
       }
     } catch (e) {
       debugPrint("생성 실패: $e");

@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:inforest/app/core/models/forest.dart';
 import 'package:inforest/app/core/widgets/create_forest_dialog.dart';
 import 'package:inforest/app/core/widgets/modify_forest_dialog.dart';
@@ -9,6 +10,7 @@ import 'package:inforest/app/features/home/main_layout_controller.dart';
 
 import 'package:inforest/app/core/utils/themes.dart';
 import 'package:inforest/app/providers/repository_providers.dart';
+import 'package:inforest/app/routing/app_routes.dart';
 
 class MainLayout extends ConsumerStatefulWidget {
   final Widget child;
@@ -33,14 +35,14 @@ class _MainLayoutState extends ConsumerState<MainLayout> {
     });
   }
 
-  // 포레스트 목록 로드 함수
   Future<void> _loadForests({String? selectId}) async {
+    if (!mounted) return;
     final mainLayoutNotifier = ref.read(mainLayoutStateProvider.notifier);
     final ForestRepository forestRepository = ref.read(forestRepositoryProvider);
 
     try {
-      // 로딩 상태 표시 등이 필요하다면 여기서 처리 가능
       final forestsResponse = await forestRepository.getForestsByUser(false);
+      if (!mounted) return;
       
       final List<Forest> fList = forestsResponse.forests.map((forest) => Forest(
         id: forest.id,
@@ -50,15 +52,15 @@ class _MainLayoutState extends ConsumerState<MainLayout> {
         description: forest.description,
       )).toList();
 
-      mainLayoutNotifier.setForestList(fList);
-
-      // 선택 로직
+      setState(() {
+        mainLayoutNotifier.setForestList(fList);
+      });
+      
       if (selectId != null) {
         mainLayoutNotifier.setSelectedId(selectId);
       } else if (fList.isNotEmpty && ref.read(mainLayoutStateProvider).selectedForestId.isEmpty) {
         mainLayoutNotifier.setSelectedId(fList.first.id);
       } else if (fList.isEmpty) {
-        // 목록이 비었을 경우 선택 초기화
         mainLayoutNotifier.setSelectedId(''); 
       }
 
@@ -75,40 +77,69 @@ class _MainLayoutState extends ConsumerState<MainLayout> {
 
   @override
   Widget build(BuildContext context) {
+    // 전체 화면 상태 구독
+    final isFullScreen = ref.watch(fullScreenProvider);
+    
+    // [디버깅] 상태가 제대로 변하는지 콘솔에서 확인하세요.
+    print("MainLayout Rebuild - isFullScreen: $isFullScreen");
+
     return Scaffold(
       backgroundColor: Colors.white,
       body: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeInOut,
-            width: _isSidebarOpen ? 260 : 0,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const NeverScrollableScrollPhysics(),
-              child: SizedBox(
-                width: 260,
-                // [수정] onForestCreated, onRefresh 콜백 전달
-                child: _Sidebar(
-                  onForestCreated: (newId) => _loadForests(selectId: newId),
-                  onRefresh: () => _loadForests(), // 삭제 후 목록 갱신용
+          // 1. 좌측 사이드바 영역
+          // [수정] AnimatedContainer -> SingleChildScrollView -> SizedBox 구조
+          ClipRect(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeInOutQuart,
+              // 전체화면이면 0, 아니면(열림260 / 닫힘0)
+              width: isFullScreen ? 0 : (_isSidebarOpen ? 260 : 0),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                physics: const NeverScrollableScrollPhysics(), // 사용자가 스크롤 못하게 막음
+                child: SizedBox(
+                  width: 260, // 내부 콘텐츠 너비 고정
+                  child: _Sidebar(
+                    onForestCreated: (newId) => _loadForests(selectId: newId),
+                    onRefresh: () => _loadForests(), 
+                  ),
                 ),
               ),
             ),
           ),
 
-          if (_isSidebarOpen) Container(width: 1, color: AppColors.lineGray),
+          // 사이드바 구분선 (전체화면이 아니고 사이드바가 열려있을 때만)
+          if (!isFullScreen && _isSidebarOpen) 
+            Container(width: 1, color: AppColors.lineGray),
 
+          // 2. 우측 메인 영역
           Expanded(
             child: Column(
               children: [
-                SizedBox(
-                  height: 64,
-                  child: _TopBar(
-                    onMenuPressed: _toggleSidebar,
+                // 상단 툴바 영역
+                // [수정] AnimatedContainer -> SingleChildScrollView -> SizedBox 구조
+                ClipRect(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeInOutQuart,
+                    // 전체화면이면 0, 아니면 64
+                    height: isFullScreen ? 0 : 64,
+                    child: SingleChildScrollView(
+                      physics: const NeverScrollableScrollPhysics(),
+                      child: SizedBox(
+                        height: 64, // 내부 콘텐츠 높이 고정
+                        child: _TopBar(onMenuPressed: _toggleSidebar),
+                      ),
+                    ),
                   ),
                 ),
-                Container(height: 1, color: AppColors.lineGray),
+                
+                // 툴바 구분선 (전체화면이 아닐 때만)
+                if (!isFullScreen) 
+                  Container(height: 1, color: AppColors.lineGray),
+
                 Expanded(
                   child: Container(
                     color: Colors.white,
@@ -123,14 +154,13 @@ class _MainLayoutState extends ConsumerState<MainLayout> {
     );
   }
 }
-
 // ------------------------------------------------------------------------
 // _Sidebar Component
 // ------------------------------------------------------------------------
 
 class _Sidebar extends ConsumerWidget {
   final Function(String newId) onForestCreated;
-  final VoidCallback onRefresh; // [추가] 목록 새로고침 콜백
+  final VoidCallback onRefresh; 
 
   const _Sidebar({
     required this.onForestCreated,
@@ -144,15 +174,13 @@ class _Sidebar extends ConsumerWidget {
       barrierDismissible: true,
       builder: (context) => const NewForestDialog(),
     );
-
+    if (context.mounted == false) return;
     if (newForestId != null && context.mounted) {
       onForestCreated(newForestId);
     }
   }
 
-  // [추가] 포레스트 삭제 로직
   Future<void> _deleteForest(BuildContext context, WidgetRef ref, String forestId) async {
-    // 1. 삭제 확인 다이얼로그 (선택 사항)
     final confirm = await showDialog<bool>(
       animationStyle: AnimationStyle.noAnimation,
       context: context,
@@ -172,21 +200,17 @@ class _Sidebar extends ConsumerWidget {
     if (confirm != true) return;
 
     try {
-      // ---------------------------------------------------------
-      // [TODO] gRPC 삭제 함수 호출 공간
-      // ---------------------------------------------------------
       await ref.read(forestRepositoryProvider).deleteForest(forestId);
-      
-      debugPrint("Deleting forest: $forestId ...");
-
-      // ---------------------------------------------------------
-      
-      // 3. 완료 후 목록 새로고침
+      debugPrint("Deleting forest: $forestId ..."); // 홈으로 이동
       onRefresh();
-
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('포레스트가 삭제되었습니다.')),
+        );
+        GoRouter.of(context).go(AppRoutes.forestDetail.replaceFirst(':forestId',':'));
+      }
     } catch (e) {
       debugPrint("삭제 실패: $e");
-      // 에러 스낵바 표시 등
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('포레스트 삭제에 실패했습니다: $e')),
@@ -195,22 +219,24 @@ class _Sidebar extends ConsumerWidget {
     }
   }
 
-
   Future<void> showModifyForestDialog(BuildContext context, WidgetRef ref, String forestId) async {
-    await showDialog<bool?>(
+    // [수정] 결과를 받아와서 처리
+    final result = await showDialog<bool>(
       animationStyle: AnimationStyle.noAnimation,
       context: context,
       barrierDismissible: true,
       builder: (context) => ModifyForestDialog(
         forestId: forestId,
-        currentName: ref.watch(mainLayoutStateProvider.notifier).getForestNameById(forestId), 
-        currentDescription: ref.watch(mainLayoutStateProvider.notifier).getForestDescriptionById(forestId), 
+        currentName: ref.read(mainLayoutStateProvider.notifier).getForestNameById(forestId), 
+        currentDescription: ref.read(mainLayoutStateProvider.notifier).getForestDescriptionById(forestId), 
       ),
     );
 
- 
-    onForestCreated(forestId);
-    
+    // 수정 성공 시 목록 갱신 및 상세 페이지 갱신 트리거
+    if (result == true) {
+      onRefresh(); // 사이드바 목록 갱신
+      ref.read(forestRefreshProvider.notifier).state++; // 상세 페이지 리로드 신호
+    }
   }
 
   @override
@@ -299,8 +325,10 @@ class _Sidebar extends ConsumerWidget {
                   title: forest.name,
                   subtitle: '트리 ${forest.numTrees}개 · 깊이 ${forest.depth}',
                   isSelected: forest.id == mainLayoutState.selectedForestId,
-                  // [추가] 이벤트 핸들러 전달
-                  onTap: () => mainLayoutNotifier.setSelectedId(forest.id),
+                  onTap: () => {
+                    mainLayoutNotifier.setSelectedId(forest.id),
+                    GoRouter.of(context).go('/forest/${forest.id}')
+                  },
                   onEdit: () => showModifyForestDialog(context, ref, forest.id),
                   onDelete: () => _deleteForest(context, ref, forest.id),
                 );
@@ -393,9 +421,8 @@ class _SidebarItem extends StatelessWidget {
                   width: 32,
                   height: 32,
                   child: PopupMenuButton<String>(
-                    // [수정됨] 배경색을 회색으로 설정
                     color: Colors.grey[100], 
-                    surfaceTintColor: Colors.transparent, // Material 3 틴트 제거
+                    surfaceTintColor: Colors.transparent,
                     popUpAnimationStyle: AnimationStyle.noAnimation,
                     icon: Icon(
                       Icons.more_horiz, 
@@ -442,6 +469,7 @@ class _SidebarItem extends StatelessWidget {
     );
   }
 }
+
 class _TopBar extends ConsumerWidget {
   final VoidCallback onMenuPressed;
 
@@ -451,12 +479,9 @@ class _TopBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // [수정] ref.watch를 사용하여 상태 변경 감지
-    // 이것이 없으면 setSelectedId가 호출되어도 TopBar는 다시 그려지지 않습니다.
     ref.watch(mainLayoutStateProvider);
 
     final MainLayoutNotifier mainLayoutNotifier = ref.read(mainLayoutStateProvider.notifier);
-    // watch로 인해 리빌드 될 때, 변경된 상태 기반으로 새로운 Forest 정보를 가져옵니다.
     final selectedForest = mainLayoutNotifier.getSelectedForest();
 
     return Padding(
@@ -472,10 +497,8 @@ class _TopBar extends ConsumerWidget {
           ),
           const SizedBox(width: 16),
           
-          // 선택된 숲의 이름 표시
           Text(
-            // 선택된 숲이 null일 경우(로딩 전 등) 대비
-            selectedForest.name ?? '선택된 포레스트 없음', 
+            selectedForest.name=='' ? '선택된 포레스트 없음' : selectedForest.name, 
             style: const TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w500,
@@ -485,32 +508,6 @@ class _TopBar extends ConsumerWidget {
           ),
           
           const Spacer(),
-
-          Container(
-            height: 36,
-            decoration: BoxDecoration(
-              border: Border.all(color: AppColors.lineGray),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: CupertinoButton(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              onPressed: () {},
-              child: Row(
-                children: [
-                  Icon(CupertinoIcons.doc_text, size: 16, color: Colors.black87),
-                  const SizedBox(width: 6),
-                  const Text(
-                    '포레스트 요약',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.black87,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ],
       ),
     );

@@ -5,6 +5,7 @@ import 'package:inforest/app/core/widgets/main_layout.dart';
 // 파일 경로에 맞게 수정해주세요
 import 'package:inforest/app/features/auth/login_view.dart'; 
 import 'package:inforest/app/features/onboarding/onboarding_view.dart';
+import 'package:inforest/app/features/tree_detail/tree_detail_view.dart';
 import 'package:inforest/app/providers/core_providers.dart';
 import '../features/home/home_view.dart';
 import 'app_routes.dart';
@@ -42,7 +43,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (isLoggedIn) {
         // 로그인 페이지나 온보딩 페이지에 있다면 -> 홈으로 보냄
         if (isLoggingIn || isOnboarding) {
-          return AppRoutes.home;
+          return AppRoutes.forestDetail.replaceFirst(':forestId',':'); // 기본 포레스트 ID로 변경
         }
       }
 
@@ -63,8 +64,25 @@ final routerProvider = Provider<GoRouter>((ref) {
           return MainLayout(child: child);
         },
         routes: [
-          GoRoute(path: AppRoutes.home,
-            builder: (context, state) => const HomeView(), // HomeView 임포트 필요
+          GoRoute(path: AppRoutes.forestDetail,
+            builder: (context, state) {
+              final forestId = state.pathParameters['forestId']!;
+              return HomeView(initialForestId: forestId); // HomeView에 forestId 전달
+            },
+          ),
+          GoRoute(path: AppRoutes.treeDetail,
+            pageBuilder: (context, state) {
+              final treeId = state.pathParameters['treeId']!;
+              final treeName = state.uri.queryParameters['treeName'] ?? '';
+              final treeUrl = state.uri.queryParameters['treeUrl'] ?? '';
+              final whenPop = state.extra != null && (state.extra as Map).containsKey('whenPop')
+                  ? (state.extra as Map)['whenPop'] as Function
+                  : null;
+              return NoTransitionPage<void>(
+                key: state.pageKey,
+                child: TreeDetailView(treeId: treeId, treeName: treeName, treeUrl: treeUrl, whenPop: whenPop),
+                ); // HomeView에 treeId 전달
+            },
           ),
         ]
       ),
