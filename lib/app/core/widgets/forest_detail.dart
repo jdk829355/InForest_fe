@@ -59,35 +59,49 @@ class ForestDetailView extends ConsumerStatefulWidget {
 }
 
 class _ForestDetailViewState extends ConsumerState<ForestDetailView> {
-  // [수정] TreeNode? -> ForestData? 로 변경하여 설명 데이터도 포함
   Future<ForestData?>? _forestFuture;
   String? _currentForestId;
 
   @override
   void initState() {
     super.initState();
-    if(widget.forestId == null || widget.forestId!.isEmpty) {
-        _currentForestId = ref.read(mainLayoutStateProvider).forestList[0].id;
-    }
-    if (widget.forestId != null || widget.forestId!.isNotEmpty) {
+    // 초기 데이터 로드 로직
+    _initializeData();
+  }
+
+  // 초기화 및 ID 변경 감지 시 호출
+  void _initializeData() {
+    final forestList = ref.read(mainLayoutStateProvider).forestList;
+    
+    if (widget.forestId != null && widget.forestId!.isNotEmpty) {
       _currentForestId = widget.forestId;
-      _forestFuture = _fetchForestData(widget.forestId!);
+    } else if (forestList.isNotEmpty) {
+      _currentForestId = forestList[0].id;
+    }
+
+    if (_currentForestId != null) {
+      _forestFuture = _fetchForestData(_currentForestId!);
+    }
+  }
+
+  // [추가] 새로고침 함수
+  void _refreshData() {
+    if (_currentForestId != null) {
+      setState(() {
+        _forestFuture = _fetchForestData(_currentForestId!);
+      });
     }
   }
 
   // 데이터를 가져오는 메서드
   Future<ForestData?> _fetchForestData(String forestId) async {
-    if(widget.forestId == null || widget.forestId!.isEmpty) {
-        _currentForestId = ref.read(mainLayoutStateProvider).forestList[0].id;
-    }
     try {
       final repository = ref.read(forestRepositoryProvider);
-      
-      // includeChildren: true로 호출
       final response = await repository.getForest(forestId, true);
-      if(mounted == false) return null;
-      // [수정] 응답에서 설명(description)과 루트 노드(root)를 모두 추출
-      final forestDescription = response.forest.description; // gRPC 필드명 확인 필요
+      
+      if (!mounted) return null;
+
+      final forestDescription = response.forest.description;
       final rootData = response.forest.root;
 
       return ForestData(
@@ -118,8 +132,8 @@ class _ForestDetailViewState extends ConsumerState<ForestDetailView> {
     final MainLayoutState mainLayoutState = ref.watch(mainLayoutStateProvider);
     final selectedId = mainLayoutState.selectedForestId;
     final description = mainLayoutNotifier.getForestDescriptionById(selectedId);
-    //mainLayoutNotifier.setSelectedId(_currentForestId ?? '');
 
+    // 선택된 ID가 변경되었을 때 데이터 갱신
     if (selectedId != _currentForestId) {
       _currentForestId = selectedId;
       if (selectedId.isNotEmpty) {
@@ -129,18 +143,20 @@ class _ForestDetailViewState extends ConsumerState<ForestDetailView> {
       }
     }
 
+    // 예외 처리: 선택된 포레스트가 없을 때
     if (selectedId.isEmpty && ref.read(mainLayoutStateProvider).forestList.isEmpty) {
       return const Center(child: Text("선택된 포레스트가 없습니다."));
     }
 
+    // 예외 처리: 초기 진입 시 목록은 있는데 선택된 게 없을 때 자동 선택
     if (selectedId.isEmpty && ref.read(mainLayoutStateProvider).forestList.isNotEmpty) {
-      _currentForestId = ref.read(mainLayoutStateProvider).forestList[0].id;
-      _forestFuture = _fetchForestData(_currentForestId!);
+      // (이 로직은 build 내부보다 initState나 Provider Listener에서 처리하는 게 더 안전하지만, 기존 구조 유지)
+      // 여기서는 화면만 다시 그리는 용도로 둠
     }
 
     return Scaffold(
       backgroundColor: Colors.white,
-      body: FutureBuilder<ForestData?>( // [수정] 제네릭 타입 변경
+      body: FutureBuilder<ForestData?>(
         future: _forestFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -160,18 +176,35 @@ class _ForestDetailViewState extends ConsumerState<ForestDetailView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // [추가] 포레스트 설명 표시 UI
-                if (description.isNotEmpty) ...[
-                  Text(
-                    description,
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: Colors.grey[600],
-                      height: 1.5,
+                // [추가] 상단 헤더 (새로고침 버튼 포함)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 설명 텍스트 (왼쪽)
+                    Expanded(
+                      child: description.isNotEmpty
+                          ? Text(
+                              description,
+                              style: TextStyle(
+                                fontSize: 16,
+                                color: Colors.grey[600],
+                                height: 1.5,
+                              ),
+                            )
+                          : const SizedBox.shrink(),
                     ),
-                  ),
-                  const SizedBox(height: 24), // 설명과 트리 사이 간격
-                ],
+                    // 새로고침 버튼 (오른쪽)
+                    IconButton(
+                      onPressed: _refreshData,
+                      icon: const Icon(Icons.refresh, color: Colors.grey),
+                      tooltip: "새로고침",
+                      splashRadius: 20,
+                    ),
+                  ],
+                ),
+                
+                const SizedBox(height: 24), // 간격
 
                 // 트리 구조 빌더
                 _TreeRecursiveBuilder(
@@ -179,11 +212,8 @@ class _ForestDetailViewState extends ConsumerState<ForestDetailView> {
                   isRoot: true,
                   currentForestId: _currentForestId,
                   onAdded: () async {
-                    // Future 재할당을 통해 화면 갱신 유도
-                    setState(() {
-                      _forestFuture = _fetchForestData(_currentForestId!);
-                    });
-                    await _forestFuture;
+                    // 하위 트리 추가 시에도 데이터 갱신
+                    _refreshData();
                   },
                 ),
               ],
@@ -388,6 +418,7 @@ class _NodeCard extends ConsumerWidget {
                         onPressed: () {
                           // [구현부] 삭제 다이얼로그 호출
                           _showDeleteDialog(context, ref);
+                          
                         },
                       ),
                     ),
@@ -506,6 +537,7 @@ class _NodeCard extends ConsumerWidget {
         );
       },
     );
+    onDelete?.call();
   }
 }
 // ------------------------------------------------------------------------

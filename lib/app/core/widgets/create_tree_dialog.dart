@@ -3,17 +3,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-// 기존 테마 파일 임포트
+// [추가] 웹 크롤링을 위한 패키지 임포트
+import 'package:http/http.dart' as http;
+import 'package:html/parser.dart' as html_parser;
+
 import 'package:inforest/app/core/utils/themes.dart';
 import 'package:inforest/app/data/generated/forest_service.pb.dart';
 import 'package:inforest/app/providers/repository_providers.dart';
 
 class NewTreeDialog extends ConsumerStatefulWidget {
-  final String parentId; // 부모 트리의 ID를 받음
+  final String parentId;
+  final String? initialUrl; // [추가] 초기 URL 파라미터
 
   const NewTreeDialog({
     super.key,
     required this.parentId,
+    this.initialUrl, // [추가]
   });
 
   @override
@@ -21,12 +26,20 @@ class NewTreeDialog extends ConsumerStatefulWidget {
 }
 
 class _NewTreeDialogState extends ConsumerState<NewTreeDialog> {
-  // 입력값 제어 컨트롤러
   final TextEditingController _urlController = TextEditingController();
   final TextEditingController _nameController = TextEditingController();
 
-  // 로딩 상태 변수
   bool _isLoading = false;
+  bool _isFetchingTitle = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // [추가] 초기 URL이 있다면 컨트롤러에 설정
+    if (widget.initialUrl != null && widget.initialUrl!.isNotEmpty) {
+      _urlController.text = widget.initialUrl!;
+    }
+  }
 
   @override
   void dispose() {
@@ -35,43 +48,82 @@ class _NewTreeDialogState extends ConsumerState<NewTreeDialog> {
     super.dispose();
   }
 
-  Future<Tree?> createTree(String name, String url, String parentId) async {
-    final res = await ref.read(forestRepositoryProvider).createTree(name, url, parentId);
-    return res.tree; // Assuming the response has a 'tree' field
+  // [추가] 웹 페이지 제목 가져오기 로직
+  Future<void> _fetchWebPageTitle() async {
+    String url = _urlController.text.trim();
+    if (url.isEmpty) return;
+
+    // URL 보정 (http/https가 없으면 붙여줌)
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      url = 'https://$url';
+    }
+
+    setState(() {
+      _isFetchingTitle = true;
+    });
+
+    try {
+      final response = await http.get(Uri.parse(url));
+      if (response.statusCode == 200) {
+        final document = html_parser.parse(response.body);
+        // <title> 태그 내용 추출
+        String? title = document.querySelector('title')?.text.trim();
+
+        if (title != null && title.isNotEmpty && mounted) {
+          _nameController.text = title;
+        } else {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('페이지 제목을 찾을 수 없습니다.')),
+            );
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint("Title fetch error: $e");
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('URL에 접속할 수 없습니다.')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isFetchingTitle = false;
+        });
+      }
+    }
   }
 
-  // '추가' 버튼 클릭 시 실행
+  Future<Tree?> createTree(String name, String url, String parentId) async {
+    final res = await ref.read(forestRepositoryProvider).createTree(name, url, parentId);
+    return res.tree;
+  }
+
   Future<Tree?> _onSubmit() async {
-    // 1. 유효성 검사
     if (_urlController.text.isEmpty || _nameController.text.isEmpty) {
-      // 간단한 스낵바 또는 경고 처리 (여기서는 생략)
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('모든 필드를 입력해주세요.')),
       );
       return null;
     }
 
-    // 2. 로딩 상태 시작 (UI 업데이트)
     setState(() {
       _isLoading = true;
     });
 
     try {
-      // 3. createTree 호출 (비동기 대기)
-      // 다이얼로그를 닫지 않고 기다립니다.
       final newTree = await createTree(
         _nameController.text,
         _urlController.text,
         widget.parentId,
       );
 
-      // 4. 성공 시 다이얼로그 닫기
       if (mounted) {
-        context.pop(newTree); // true를 반환하여 갱신 트리거 가능
+        context.pop(newTree);
       }
     } catch (e) {
       debugPrint("생성 실패: $e");
-      // 에러 발생 시 로딩 상태 해제
       if (mounted) {
         setState(() {
           _isLoading = false;
@@ -86,7 +138,7 @@ class _NewTreeDialogState extends ConsumerState<NewTreeDialog> {
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(24),
       child: Container(
-        width: 520, // 데스크탑 앱 디자인에 맞춘 너비
+        width: 520,
         padding: const EdgeInsets.all(32),
         decoration: BoxDecoration(
           color: Colors.white,
@@ -103,11 +155,9 @@ class _NewTreeDialogState extends ConsumerState<NewTreeDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 1. 헤더 (타이틀 + 닫기 버튼)
+            // 1. 헤더
             Row(
               children: [
-                 // 이미지에는 아이콘 없이 텍스트만 있지만, 통일성을 위해 필요하다면 추가 가능
-                 // 여기서는 이미지 디자인대로 텍스트 강조
                 const Text(
                   '트리 추가',
                   style: TextStyle(
@@ -128,9 +178,9 @@ class _NewTreeDialogState extends ConsumerState<NewTreeDialog> {
             ),
             const SizedBox(height: 8),
 
-            // 2. 설명 텍스트 (이미지의 텍스트 그대로 적용)
+            // 2. 설명
             Text(
-              '새로운 포레스트의 루트 트리를 생성합니다.', // *참고: 하위 트리 추가 상황이면 텍스트 변경 고려
+              '새로운 포레스트의 루트 트리를 생성합니다.',
               style: TextStyle(
                 fontSize: 14,
                 color: Colors.grey[600],
@@ -144,16 +194,50 @@ class _NewTreeDialogState extends ConsumerState<NewTreeDialog> {
             _StyledTextField(
               controller: _urlController,
               hintText: 'https://example.com',
-              enabled: !_isLoading, // 로딩 중 비활성화
+              enabled: !_isLoading,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
+            
+            // [수정] URL 정보 및 자동완성 버튼 Row
             Row(
               children: [
                 Icon(CupertinoIcons.info_circle, size: 14, color: Colors.grey[500]),
                 const SizedBox(width: 4),
-                Text(
-                  '웹 페이지에서 URL을 복사한 후 여기에 붙여넣으세요 (Ctrl+V)',
-                  style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+                Expanded(
+                  child: Text(
+                    '웹 페이지 URL을 입력하세요',
+                    style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+                  ),
+                ),
+                // [추가] 제목 자동완성 버튼
+                InkWell(
+                  onTap: (_isFetchingTitle || _isLoading) ? null : _fetchWebPageTitle,
+                  borderRadius: BorderRadius.circular(4),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_isFetchingTitle)
+                          const SizedBox(
+                            width: 10, 
+                            height: 10, 
+                            child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.darkGreen)
+                          )
+                        else
+                          const Icon(Icons.auto_fix_high, size: 14, color: AppColors.darkGreen),
+                        const SizedBox(width: 4),
+                        const Text(
+                          "제목 가져오기",
+                          style: TextStyle(
+                            fontSize: 12, 
+                            fontWeight: FontWeight.bold, 
+                            color: AppColors.darkGreen
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -170,17 +254,16 @@ class _NewTreeDialogState extends ConsumerState<NewTreeDialog> {
             ),
             const SizedBox(height: 6),
             Text(
-              'URL을 입력하면 자동으로 채워집니다', // (기능 구현은 별도 필요)
+              '이름을 입력하세요.',
               style: TextStyle(fontSize: 12, color: Colors.grey[500]),
             ),
 
             const SizedBox(height: 40),
 
-            // 5. 하단 버튼 (취소 / 추가)
+            // 5. 하단 버튼
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                // 취소 버튼
                 TextButton(
                   onPressed: _isLoading ? null : () => context.pop(),
                   style: TextButton.styleFrom(
@@ -201,9 +284,8 @@ class _NewTreeDialogState extends ConsumerState<NewTreeDialog> {
                 ),
                 const SizedBox(width: 12),
                 
-                // 추가 버튼 (로딩 상태 적용)
                 Container(
-                  constraints: const BoxConstraints(minWidth: 80), // 로딩 시 크기 유지
+                  constraints: const BoxConstraints(minWidth: 80),
                   child: TextButton(
                     onPressed: _isLoading ? null : _onSubmit,
                     style: TextButton.styleFrom(
@@ -241,10 +323,7 @@ class _NewTreeDialogState extends ConsumerState<NewTreeDialog> {
   }
 }
 
-// ------------------------------------------------------------------------
-// Helper Components (스타일 재사용)
-// ------------------------------------------------------------------------
-
+// ... Helper Components (기존과 동일) ...
 class _Label extends StatelessWidget {
   final String text;
   const _Label(this.text);
@@ -254,7 +333,7 @@ class _Label extends StatelessWidget {
     return Text(
       text,
       style: const TextStyle(
-        fontSize: 14, // 이미지의 라벨이 약간 큼
+        fontSize: 14,
         fontWeight: FontWeight.w700,
         color: Colors.black87,
       ),
@@ -287,7 +366,7 @@ class _StyledTextField extends StatelessWidget {
         placeholder: hintText,
         placeholderStyle: TextStyle(color: Colors.grey[400], fontSize: 14),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: null, // Container에서 border 처리
+        decoration: null,
         style: TextStyle(
           fontSize: 14, 
           color: enabled ? Colors.black87 : Colors.grey[600]

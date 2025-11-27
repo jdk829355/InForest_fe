@@ -4,24 +4,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_quill/quill_delta.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:inforest/app/core/widgets/create_forest_dialog.dart';
-import 'package:inforest/app/core/widgets/create_tree_dialog.dart';
-import 'package:inforest/app/routing/app_routes.dart';
 import 'package:intl/intl.dart';
 
-// [추가] 마크다운 렌더링 패키지
+// 패키지
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
+import 'package:flutter_quill/flutter_quill.dart' as quill;
+import 'package:markdown_quill/markdown_quill.dart';
+import 'package:markdown/markdown.dart' as md;
 
+// 앱 내부 임포트
 import 'package:inforest/app/data/generated/forest_service.pb.dart';
 import 'package:inforest/app/core/utils/themes.dart';
 import 'package:inforest/app/providers/repository_providers.dart';
-import 'package:webview_flutter/webview_flutter.dart';
-import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
-
-import 'package:flutter_quill/flutter_quill.dart' as quill;
-import 'package:markdown_quill/markdown_quill.dart';
-import 'package:markdown/markdown.dart' as md; 
-
+import 'package:inforest/app/core/widgets/create_tree_dialog.dart';
+import 'package:inforest/app/routing/app_routes.dart';
 
 // ------------------------------------------------------------------------
 // 1. TreeDetailView (메인 셸)
@@ -58,31 +56,18 @@ class TreeDetailView extends ConsumerWidget {
             ),
           ),
 
-          // 2. 메인 콘텐츠 (좌: 웹뷰/요약, 우: 메모)
+          // 2. 메인 콘텐츠 (Resizable Split View 적용)
           Expanded(
-            child: Row(
-              children: [
-                // 좌측: 웹페이지 or 요약 내용
-                Expanded(
-                  flex: 1,
-                  child: WebPageView(
-                    treeId: treeId, // [수정] treeId 전달
-                    url: treeUrl,
-                    onExitFullScreen: isFullScreen
-                        ? () => ref.read(fullScreenProvider.notifier).state = false
-                        : null,
-                  ),
-                ),
-
-                // 중앙 구분선
-                Container(width: 1, color: AppColors.lineGray),
-
-                // 우측: 메모 작성
-                Expanded(
-                  flex: 1,
-                  child: MemoEditorView(treeId: treeId, treeName: treeName),
-                ),
-              ],
+            child: ResizableSplitView(
+              left: WebPageView(
+                treeId: treeId,
+                url: treeUrl,
+                onExitFullScreen: isFullScreen
+                    ? () => ref.read(fullScreenProvider.notifier).state = false
+                    : null,
+                whenPop: whenPop,
+              ),
+              right: MemoEditorView(treeId: treeId, treeName: treeName),
             ),
           ),
         ],
@@ -103,62 +88,24 @@ class TreeDetailView extends ConsumerWidget {
           TextButton.icon(
             onPressed: () {
               GoRouter.of(context).pop();
-              if (whenPop != null) {
-                whenPop!();
-              }
+              if (whenPop != null) whenPop!();
             },
             icon: const Icon(Icons.arrow_back, size: 20, color: Colors.black87),
-            label: const Text(
-              "포레스트로 돌아가기",
-              style: TextStyle(color: Colors.black87, fontWeight: FontWeight.w600),
-            ),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              foregroundColor: Colors.grey[200],
-            ),
+            label: const Text("포레스트로 돌아가기", style: TextStyle(color: Colors.black87, fontWeight: FontWeight.w600)),
+            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12), foregroundColor: Colors.grey[200]),
           ),
-          Container(
-            height: 24,
-            width: 1,
-            color: AppColors.lineGray,
-            margin: const EdgeInsets.symmetric(horizontal: 16),
-          ),
+          Container(height: 24, width: 1, color: AppColors.lineGray, margin: const EdgeInsets.symmetric(horizontal: 16)),
           Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                treeName,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
-                ),
-              ),
+              Text(treeName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
               const SizedBox(height: 2),
-              Row(
-                children: [
-                  const Icon(CupertinoIcons.globe, size: 12, color: AppColors.darkGreen),
-                  const SizedBox(width: 4),
-                  Text(
-                    treeUrl,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey[600],
-                    ),
-                  ),
-                ],
-              ),
+              Row(children: [const Icon(CupertinoIcons.globe, size: 12, color: AppColors.darkGreen), const SizedBox(width: 4), Text(treeUrl, style: const TextStyle(fontSize: 12, color: Colors.grey))]),
             ],
           ),
           const Spacer(),
-          IconButton(
-            onPressed: () {
-              ref.read(fullScreenProvider.notifier).state = true;
-            },
-            icon: const Icon(Icons.fullscreen, color: Colors.black54),
-            tooltip: "전체화면",
-          ),
+          IconButton(onPressed: () => ref.read(fullScreenProvider.notifier).state = true, icon: const Icon(Icons.fullscreen, color: Colors.black54), tooltip: "전체화면"),
         ],
       ),
     );
@@ -166,29 +113,111 @@ class TreeDetailView extends ConsumerWidget {
 }
 
 // ------------------------------------------------------------------------
-// 2. WebPageView (웹뷰 + 요약 보기 기능 통합)
+// [추가] ResizableSplitView (좌우 크기 조절 위젯)
 // ------------------------------------------------------------------------
-class WebPageView extends ConsumerStatefulWidget {
-  final String treeId; // [추가] 요약 요청을 위해 필요
+class ResizableSplitView extends StatefulWidget {
+  final Widget left;
+  final Widget right;
+  final double dividerWidth;
+
+  const ResizableSplitView({
+    super.key,
+    required this.left,
+    required this.right,
+    this.dividerWidth = 8.0,
+  });
+
+  @override
+  State<ResizableSplitView> createState() => _ResizableSplitViewState();
+}
+
+class _ResizableSplitViewState extends State<ResizableSplitView> {
+  double _ratio = 0.5;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final totalWidth = constraints.maxWidth;
+        final leftWidth = totalWidth * _ratio;
+        final rightWidth = totalWidth - leftWidth;
+
+        return Stack(
+          children: [
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: leftWidth,
+              child: widget.left,
+            ),
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: rightWidth,
+              child: widget.right,
+            ),
+            Positioned(
+              left: leftWidth - (widget.dividerWidth / 2),
+              top: 0,
+              bottom: 0,
+              width: widget.dividerWidth,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeColumn,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onPanUpdate: (details) {
+                    setState(() {
+                      _ratio += details.delta.dx / totalWidth;
+                      if (_ratio < 0.1) _ratio = 0.1;
+                      if (_ratio > 0.9) _ratio = 0.9;
+                    });
+                  },
+                  child: Container(
+                    color: Colors.transparent,
+                    child: Center(
+                      child: Container(
+                        width: 1,
+                        color: AppColors.lineGray, 
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ------------------------------------------------------------------------
+// 2. WebPageView
+// ------------------------------------------------------------------------
+class WebPageView extends StatefulWidget {
+  final String treeId;
   final String url;
   final VoidCallback? onExitFullScreen;
+  final Function? whenPop;
 
   const WebPageView({
     super.key,
     required this.treeId,
     required this.url,
     this.onExitFullScreen,
+    this.whenPop,
   });
 
   @override
-  ConsumerState<WebPageView> createState() => _WebPageViewState();
+  State<WebPageView> createState() => _WebPageViewState();
 }
 
-class _WebPageViewState extends ConsumerState<WebPageView> {
+class _WebPageViewState extends State<WebPageView> {
   late final WebViewController _controller;
   bool _isError = false;
   
-  // [추가] 요약 보기 관련 상태
   bool _isSummaryMode = false;
   Stream<GetSummaryResponse>? _summaryStream;
 
@@ -215,7 +244,11 @@ class _WebPageViewState extends ConsumerState<WebPageView> {
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
         NavigationDelegate(
+          onProgress: (int progress) {},
+          onPageStarted: (String url) {},
+          onPageFinished: (String url) {},
           onWebResourceError: (WebResourceError error) {
+            debugPrint("웹뷰 로드 에러: ${error.description}");
             _loadErrorPage(error.description);
           },
           onNavigationRequest: (NavigationRequest request) {
@@ -223,6 +256,7 @@ class _WebPageViewState extends ConsumerState<WebPageView> {
           },
         ),
       );
+    
 
     if (controller.platform is WebKitWebViewController) {
       (controller.platform as WebKitWebViewController).setInspectable(true);
@@ -252,20 +286,16 @@ class _WebPageViewState extends ConsumerState<WebPageView> {
 
   void _loadErrorPage(String errorMessage) {
     if (!mounted) return;
-    setState(() {
-      _isError = true;
-    });
-    // (기존 HTML 로드 코드 생략 - 필요시 유지)
+    setState(() { _isError = true; });
+    _controller.loadHtmlString('<html><body><h2>Error</h2><p>$errorMessage</p></body></html>');
   }
 
-  // [추가] 요약 모드 토글 및 스트림 시작
   void _toggleSummaryMode() {
     setState(() {
       _isSummaryMode = !_isSummaryMode;
-      
-      // 요약 모드로 진입 시 스트림 연결
       if (_isSummaryMode) {
-        _summaryStream = ref.read(forestRepositoryProvider).getSummary(widget.treeId);
+        // ConsumerWidget이 아니므로 Consumer를 쓰거나 context를 통해 접근해야 함.
+        // 여기서는 간단히 Consumer 위젯 내부에서 처리하도록 함 (아래 build 참조)
       } else {
         _summaryStream = null;
       }
@@ -273,118 +303,130 @@ class _WebPageViewState extends ConsumerState<WebPageView> {
   }
 
   void showNewTreeDialog(BuildContext context, String parentId) async {
-    final newTree = await showDialog<Tree>(
-      context: context,
-      barrierDismissible: true,
-      builder: (context) => NewTreeDialog(
-        parentId: parentId,
-      ),
-    );
-
-    if (newTree == null){
-      // 트리 생성에 실패했으니 아무 작업도 하지 않음
-      return;
+    final currentUrl = await _controller.currentUrl();
+    Tree? newTree;
+    if(mounted){
+        newTree = await showDialog<Tree>(
+        context: context,
+        barrierDismissible: true,
+        builder: (context) => NewTreeDialog(parentId: parentId, initialUrl: currentUrl),
+      );
+      if (newTree == null) return;
     }
+
 
     if (context.mounted) {
-      GoRouter.of(context).push(AppRoutes.treeDetail.replaceFirst(':treeId', '${newTree!.id}?treeName=${newTree.name}&treeUrl=${newTree.url}')); // 기본 트리 ID로 변경
+      GoRouter.of(context).push(AppRoutes.treeDetail.replaceFirst(':treeId', '${newTree!.id}?treeName=${newTree.name}&treeUrl=${newTree.url}'), extra: {
+        'whenPop': widget.whenPop,
+      });
     }
-
   }
 
   @override
   Widget build(BuildContext context) {
     return Column(
+      // [수정] 자식 위젯(툴바, 웹뷰 컨테이너)이 가로로 꽉 차게 설정
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // --- 툴바 영역 ---
+        // 툴바
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          height: 60, 
+          padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: const BoxDecoration(
             border: Border(bottom: BorderSide(color: AppColors.lineGray)),
           ),
-          child: Row(
-            children: [
-              // 아이콘 (모드에 따라 변경)
-              Icon(
-                _isSummaryMode 
-                    ? Icons.auto_awesome 
-                    : (_isError ? Icons.error_outline : CupertinoIcons.globe),
-                size: 18,
-                color: _isError && !_isSummaryMode ? Colors.red[300] : AppColors.darkGreen,
-              ),
-              const SizedBox(width: 8),
-              // 타이틀 (모드에 따라 변경)
-              Text(
-                _isSummaryMode ? "AI 요약" : "웹 페이지 내용",
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const Spacer(),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Consumer(
+              builder: (context, ref, child) {
+                return Row(
+                  children: [
+                    Icon(
+                      _isSummaryMode 
+                          ? Icons.auto_awesome 
+                          : (_isError ? Icons.error_outline : CupertinoIcons.globe),
+                      size: 18,
+                      color: _isError && !_isSummaryMode ? Colors.red[300] : AppColors.darkGreen,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      _isSummaryMode ? "AI 요약" : "웹 페이지 내용",
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    
+                    const SizedBox(width: 16), 
 
-              // 새로고침 버튼 (웹뷰 모드일 때만 표시)
-              if (!_isSummaryMode)
-                IconButton(
-                  icon: const Icon(Icons.refresh, size: 20, color: Colors.black54),
-                  onPressed: () {
-                    setState(() => _isError = false);
-                    _loadInitialUrl();
-                  },
-                  tooltip: "새로고침",
-                ),
-              const SizedBox(width: 8),
+                    if (!_isSummaryMode)
+                      IconButton(
+                        icon: const Icon(Icons.refresh, size: 20, color: Colors.black54),
+                        onPressed: () {
+                          setState(() => _isError = false);
+                          _loadInitialUrl();
+                        },
+                        tooltip: "새로고침",
+                      ),
+                    const SizedBox(width: 8),
 
-              // 하위 트리 추가 버튼
-              OutlinedButton.icon(
-                onPressed: () {
-                  showNewTreeDialog(context, widget.treeId);
-                },
-                icon: const Icon(Icons.add, size: 16, color: Colors.black87),
-                label: const Text("하위 트리 추가", style: TextStyle(color: Colors.black87, fontSize: 13)),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.lineGray),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                ),
-              ),
-              const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: () => showNewTreeDialog(context, widget.treeId),
+                      icon: const Icon(Icons.add, size: 16, color: Colors.black87),
+                      label: const Text("하위 트리 추가", style: TextStyle(color: Colors.black87, fontSize: 13)),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: AppColors.lineGray),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
 
-              // [수정] 요약 보기/원본 보기 토글 버튼
-              ElevatedButton.icon(
-                onPressed: _toggleSummaryMode,
-                // 요약 모드면 "원본 보기", 아니면 "요약 보기"
-                icon: Icon(
-                  _isSummaryMode ? Icons.web : Icons.auto_awesome, 
-                  size: 16, 
-                  color: _isSummaryMode ? AppColors.darkGreen : Colors.white
-                ),
-                label: Text(
-                  _isSummaryMode ? "원본 보기" : "요약 보기",
-                  style: TextStyle(
-                    color: _isSummaryMode ? AppColors.darkGreen : Colors.white, 
-                    fontSize: 13
-                  )
-                ),
-                style: ElevatedButton.styleFrom(
-                  // 요약 모드면 흰 배경(Outlined 느낌), 아니면 녹색 배경
-                  backgroundColor: _isSummaryMode ? Colors.white : AppColors.darkGreen,
-                  foregroundColor: _isSummaryMode ? AppColors.darkGreen : Colors.white,
-                  side: _isSummaryMode ? const BorderSide(color: AppColors.darkGreen) : null,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  elevation: 0,
-                ),
-              ),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        setState(() {
+                          _isSummaryMode = !_isSummaryMode;
+                          if (_isSummaryMode) {
+                            _summaryStream = ref.read(forestRepositoryProvider).getSummary(widget.treeId);
+                          } else {
+                            _summaryStream = null;
+                          }
+                        });
+                      },
+                      icon: Icon(
+                        _isSummaryMode ? Icons.web : Icons.auto_awesome, 
+                        size: 16, 
+                        color: _isSummaryMode ? AppColors.darkGreen : Colors.white
+                      ),
+                      label: Text(
+                        _isSummaryMode ? "원본 보기" : "요약 보기",
+                        style: TextStyle(
+                          color: _isSummaryMode ? AppColors.darkGreen : Colors.white, 
+                          fontSize: 13
+                        )
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _isSummaryMode ? Colors.white : AppColors.darkGreen,
+                        foregroundColor: _isSummaryMode ? AppColors.darkGreen : Colors.white,
+                        side: _isSummaryMode ? const BorderSide(color: AppColors.darkGreen) : null,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                        elevation: 0,
+                      ),
+                    ),
 
-              if (widget.onExitFullScreen != null) ...[
-                const SizedBox(width: 12),
-                IconButton(
-                  onPressed: widget.onExitFullScreen,
-                  icon: const Icon(Icons.fullscreen_exit, color: Colors.black54),
-                  tooltip: "전체화면 종료",
-                ),
-              ],
-            ],
+                    if (widget.onExitFullScreen != null) ...[
+                      const SizedBox(width: 12),
+                      IconButton(
+                        onPressed: widget.onExitFullScreen,
+                        icon: const Icon(Icons.fullscreen_exit, color: Colors.black54),
+                        tooltip: "전체화면 종료",
+                      ),
+                    ],
+                  ],
+                );
+              },
+            ),
           ),
         ),
 
-        // --- 메인 콘텐츠 영역 (웹뷰 OR 요약뷰) ---
+        // 콘텐츠
         Expanded(
           child: Container(
             margin: const EdgeInsets.all(16),
@@ -402,9 +444,7 @@ class _WebPageViewState extends ConsumerState<WebPageView> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(11),
-              child: _isSummaryMode 
-                  ? _buildSummaryView() // 요약 모드일 때
-                  : WebViewWidget(controller: _controller), // 웹뷰 모드일 때
+              child: _isSummaryMode ? _buildSummaryView() : WebViewWidget(controller: _controller),
             ),
           ),
         ),
@@ -412,116 +452,41 @@ class _WebPageViewState extends ConsumerState<WebPageView> {
     );
   }
 
-  // [추가] 요약 뷰 빌더
   Widget _buildSummaryView() {
     return StreamBuilder<GetSummaryResponse>(
       stream: _summaryStream,
       builder: (context, snapshot) {
-        // 1. 데이터 없음 or 로딩 대기
-        if (!snapshot.hasData) {
-          return _buildLoadingView();
-        }
-
+        if (!snapshot.hasData) return _buildLoadingView();
         final response = snapshot.data!;
-        final status = response.status; // "PENDING", "IN_PROGRESS", "COMPLETED", "FAILED"
-        print("Summary Status: $status"); // 디버깅용 출력
-        print("Summary Data: ${response.summary}"); // 디버깅용 출력
-
-        // 2. 상태에 따른 UI 분기
-        if (status == 'FAILED') {
-          return _buildErrorView();
-        } else if (status == 'COMPLETED') {
-          return _buildCompletedView(response.summary ?? "");
-        } else {
-          // PENDING or IN_PROGRESS
-          return _buildLoadingView();
-        }
+        final status = response.status;
+        if (status == 'FAILED') return _buildErrorView();
+        else if (status == 'COMPLETED') return _buildCompletedView(response.summary ?? "");
+        else return _buildLoadingView();
       },
     );
   }
 
-  // 로딩 화면 (반짝이 아이콘 + 텍스트)
   Widget _buildLoadingView() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.auto_awesome, size: 48, color: Colors.grey[400]),
-          const SizedBox(height: 16),
-          const Text(
-            "요약 생성 중입니다!",
-            style: TextStyle(
-              fontSize: 16,
-              color: Colors.grey,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 24),
-          const SizedBox(
-            width: 24, 
-            height: 24, 
-            child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.darkGreen)
-          ),
-        ],
-      ),
-    );
+    return Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.auto_awesome, size: 48, color: Colors.grey[400]), const SizedBox(height: 16), const Text("요약 생성 중입니다!", style: TextStyle(fontSize: 16, color: Colors.grey, fontWeight: FontWeight.w500)), const SizedBox(height: 24), const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.darkGreen))]));
   }
 
-  // 완료 화면 (마크다운 렌더링)
   Widget _buildCompletedView(String summary) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 마크다운 렌더링
-          MarkdownBody(
-            data: summary,
-            styleSheet: MarkdownStyleSheet(
-              h1: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.black87),
-              h2: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87),
-              p: const TextStyle(fontSize: 16, height: 1.6, color: Colors.black87),
-              blockquote: const TextStyle(color: Colors.grey),
-              code: const TextStyle(backgroundColor: Color(0xFFF5F5F5), fontFamily: 'monospace'),
-            ),
-            selectable: true, // 텍스트 복사 가능
-          ),
-        ],
-      ),
-    );
+    return SingleChildScrollView(padding: const EdgeInsets.all(32), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [MarkdownBody(data: summary, styleSheet: MarkdownStyleSheet(h1: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.black87), h2: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87), p: const TextStyle(fontSize: 16, height: 1.6, color: Colors.black87), blockquote: const TextStyle(color: Colors.grey), code: const TextStyle(backgroundColor: Color(0xFFF5F5F5), fontFamily: 'monospace')), selectable: true)]));
   }
 
-  // 에러 화면
   Widget _buildErrorView() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
-          const SizedBox(height: 16),
-          const Text(
-            "요약을 생성하지 못했습니다.",
-            style: TextStyle(fontSize: 16, color: Colors.grey),
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton(
-            onPressed: () {
-              // 스트림 재연결 (Retry)
-              setState(() {
-                _summaryStream = ref.read(forestRepositoryProvider).getSummary(widget.treeId);
-              });
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.darkGreen,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text("다시 시도"),
-          ),
-        ],
-      ),
-    );
+    return Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.error_outline, size: 48, color: Colors.red[300]), const SizedBox(height: 16), const Text("요약을 생성하지 못했습니다.", style: TextStyle(fontSize: 16, color: Colors.grey)), const SizedBox(height: 16), 
+    // Consumer 사용
+    Consumer(builder: (context, ref, _) {
+      return ElevatedButton(
+        onPressed: () { setState(() { _summaryStream = ref.read(forestRepositoryProvider).getSummary(widget.treeId); }); }, 
+        style: ElevatedButton.styleFrom(backgroundColor: AppColors.darkGreen, foregroundColor: Colors.white), 
+        child: const Text("다시 시도"));
+    })
+    ]));
   }
 }
+
 // ------------------------------------------------------------------------
 // 3. MemoEditorView (메모 작성 및 동기화 로직)
 // ------------------------------------------------------------------------
@@ -671,8 +636,35 @@ class _MemoEditorViewState extends ConsumerState<MemoEditorView> {
     }
   }
 
-  void _applyFormat(quill.Attribute attribute) {
-    _controller.formatSelection(attribute);
+  // [수정] 툴바 버튼 동작: 토글 방식 적용
+  void _toggleAttribute(quill.Attribute attribute) {
+    // 현재 선택된 영역의 스타일 가져오기
+    final currentStyle = _controller.getSelectionStyle();
+
+    // 이미 해당 속성이 적용되어 있는지 확인
+    final isApplied = currentStyle.containsKey(attribute.key) &&
+        currentStyle.attributes[attribute.key]!.value == attribute.value;
+
+    if (isApplied) {
+      // 이미 적용되어 있다면 속성 제거 (기본 스타일로 복귀)
+      if (attribute.key == 'header') {
+        // 헤더의 경우 header: null을 적용하여 일반 텍스트로
+        _controller.formatSelection(const quill.Attribute('header', quill.AttributeScope.block, null));
+      } else if (attribute.key == 'bold') {
+        _controller.formatSelection(const quill.Attribute('bold', quill.AttributeScope.inline, null));
+      } else if (attribute.key == 'italic') {
+        _controller.formatSelection(const quill.Attribute('italic', quill.AttributeScope.inline, null));
+      } else if (attribute.key == 'code-block') {
+        _controller.formatSelection(const quill.Attribute('code-block', quill.AttributeScope.block, null));
+      } else if (attribute.key == 'list') {
+        _controller.formatSelection(const quill.Attribute('list', quill.AttributeScope.block, null));
+      } else if (attribute.key == 'blockquote') {
+        _controller.formatSelection(const quill.Attribute('blockquote', quill.AttributeScope.block, null));
+      }
+    } else {
+      // 적용되어 있지 않다면 속성 적용
+      _controller.formatSelection(attribute);
+    }
   }
 
   @override
@@ -682,10 +674,12 @@ class _MemoEditorViewState extends ConsumerState<MemoEditorView> {
     }
 
     return Column(
+      // [수정 1] 자식 위젯들이 가로로 꽉 차게 설정
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // [수정] 1단: 메모 작성 타이틀
+        // 1단: 메모 작성 타이틀
         Container(
-          height: 52,
+          height: 60,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: const BoxDecoration(
             border: Border(bottom: BorderSide(color: AppColors.lineGray)),
@@ -701,57 +695,59 @@ class _MemoEditorViewState extends ConsumerState<MemoEditorView> {
             ],
           ),
         ),
-
-        // [수정] 2단: 포맷팅 툴바 (배경색 변경)
+        
+        // [수정 2] 포맷팅 툴바: width를 double.infinity로 설정하여 배경색이 꽉 차게 함
         Container(
           height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          width: double.infinity, // 가로 꽉 채우기
           decoration: BoxDecoration(
-            color: const Color(0xFFF9FAF9), // 연한 회녹색 배경
+            color: const Color(0xFFF9FAF9),
             border: const Border(bottom: BorderSide(color: AppColors.lineGray)),
           ),
-          child: Row(
-            children: [
-              _buildToolbarBtn("H1", () => _applyFormat(quill.Attribute.h1)),
-              _buildToolbarBtn("H2", () => _applyFormat(quill.Attribute.h2)),
-              _buildToolbarBtn("H3", () => _applyFormat(quill.Attribute.h3)),
-              
-              _divider(),
-              
-              _buildToolbarBtn(null, () => _applyFormat(quill.Attribute.bold), icon: Icons.format_bold),
-              _buildToolbarBtn(null, () => _applyFormat(quill.Attribute.italic), icon: Icons.format_italic),
-              _buildToolbarBtn(null, () => _applyFormat(quill.Attribute.codeBlock), icon: Icons.code),
-              
-              _divider(),
-              
-              _buildToolbarBtn(null, () => _applyFormat(quill.Attribute.ul), icon: Icons.format_list_bulleted),
-              _buildToolbarBtn(null, () => _applyFormat(quill.Attribute.ol), icon: Icons.format_list_numbered),
-              _buildToolbarBtn(null, () => _applyFormat(quill.Attribute.blockQuote), icon: Icons.format_quote),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                _buildToolbarBtn("H1", () => _toggleAttribute(quill.Attribute.h1)),
+                _buildToolbarBtn("H2", () => _toggleAttribute(quill.Attribute.h2)),
+                _buildToolbarBtn("H3", () => _toggleAttribute(quill.Attribute.h3)),
+                
+                _divider(),
+                
+                _buildToolbarBtn(null, () => _toggleAttribute(quill.Attribute.bold), icon: Icons.format_bold),
+                _buildToolbarBtn(null, () => _toggleAttribute(quill.Attribute.italic), icon: Icons.format_italic),
+                _buildToolbarBtn(null, () => _toggleAttribute(quill.Attribute.codeBlock), icon: Icons.code),
+                
+                _divider(),
+                
+                _buildToolbarBtn(null, () => _toggleAttribute(quill.Attribute.ul), icon: Icons.format_list_bulleted),
+                _buildToolbarBtn(null, () => _toggleAttribute(quill.Attribute.ol), icon: Icons.format_list_numbered),
+                _buildToolbarBtn(null, () => _toggleAttribute(quill.Attribute.blockQuote), icon: Icons.format_quote),
 
-              _divider(),
+                _divider(),
 
-              // Undo/Redo 추가 (선택)
-              _buildToolbarBtn(null, () => _controller.undo(), icon: Icons.undo),
-              _buildToolbarBtn(null, () => _controller.redo(), icon: Icons.redo),
-            ],
+                _buildToolbarBtn(null, () => _controller.undo(), icon: Icons.undo),
+                _buildToolbarBtn(null, () => _controller.redo(), icon: Icons.redo),
+              ],
+            ),
           ),
         ),
 
         // 에디터 영역
         Expanded(
           child: Container(
-            color: Colors.white, // 배경색 흰색으로 변경
-            padding: const EdgeInsets.all(32), // 여백을 넉넉하게
+            color: Colors.white,
+            padding: const EdgeInsets.all(32),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 트리 제목 (H1 스타일)
                 Text(
                   widget.treeName,
                   style: const TextStyle(
-                    fontSize: 32, // 디자인에 맞춰 크게
+                    fontSize: 32,
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFF1B4D3E), // 진한 녹색
+                    color: Color(0xFF1B4D3E),
                     height: 1.2,
                   ),
                 ),
@@ -759,7 +755,6 @@ class _MemoEditorViewState extends ConsumerState<MemoEditorView> {
                 const Divider(color: AppColors.lineGray, thickness: 1),
                 const SizedBox(height: 24),
                 
-                // QuillEditor
                 Expanded(
                   child: quill.QuillEditor.basic(
                     controller: _controller,
@@ -796,7 +791,7 @@ class _MemoEditorViewState extends ConsumerState<MemoEditorView> {
                 const Icon(Icons.check_circle_outline, size: 14, color: AppColors.darkGreen),
                 const SizedBox(width: 4),
                 Text(
-                  "동기화됨: ${DateFormat('HH:mm').format(_syncedAt!)}", // 시간만 표시하도록 포맷 변경
+                  "동기화됨: ${DateFormat('HH:mm').format(_syncedAt!)}",
                   style: const TextStyle(fontSize: 11, color: Colors.grey),
                 ),
               ],
@@ -806,7 +801,6 @@ class _MemoEditorViewState extends ConsumerState<MemoEditorView> {
       ],
     );
   }
-
   Widget _divider() {
     return Container(
       width: 1, 

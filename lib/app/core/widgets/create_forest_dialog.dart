@@ -1,10 +1,13 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart'; // GoRouter 임포트
-import 'package:flutter_riverpod/flutter_riverpod.dart'; // 필요 시 Provider 사용
+import 'package:go_router/go_router.dart'; 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+// [추가] 웹 크롤링 패키지
+import 'package:http/http.dart' as http;
+import 'package:html/parser.dart' as html_parser;
+
 import 'package:inforest/app/data/generated/forest_service.pb.dart';
 import 'package:inforest/app/providers/repository_providers.dart';
-
 import 'package:inforest/app/core/utils/themes.dart';
 
 class NewForestDialog extends ConsumerStatefulWidget {
@@ -15,15 +18,17 @@ class NewForestDialog extends ConsumerStatefulWidget {
 }
 
 class _NewForestDialogState extends ConsumerState<NewForestDialog> {
-  // 1. 입력값을 제어하기 위한 컨트롤러 정의
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _descController = TextEditingController();
   final TextEditingController _urlController = TextEditingController();
   final TextEditingController _rootNameController = TextEditingController();
 
+  // 로딩 상태 변수
+  bool _isLoading = false;
+  bool _isFetchingTitle = false; // [추가] 제목 가져오기 로딩 상태
+
   @override
   void dispose() {
-    // 메모리 누수 방지를 위해 컨트롤러 해제
     _nameController.dispose();
     _descController.dispose();
     _urlController.dispose();
@@ -31,36 +36,88 @@ class _NewForestDialogState extends ConsumerState<NewForestDialog> {
     super.dispose();
   }
 
-  // 2. 실제 비즈니스 로직을 수행할 함수 (Repository 등을 통해 호출된다고 가정)
+  // [추가] 웹 페이지 제목 가져오기 로직
+  Future<void> _fetchWebPageTitle() async {
+    String url = _urlController.text.trim();
+    if (url.isEmpty) return;
+
+    // URL 보정
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      url = 'https://$url';
+    }
+
+    setState(() {
+      _isFetchingTitle = true;
+    });
+
+    try {
+      final response = await http.get(Uri.parse(url));
+      if (response.statusCode == 200) {
+        final document = html_parser.parse(response.body);
+        String? title = document.querySelector('title')?.text.trim();
+
+        if (title != null && title.isNotEmpty && mounted) {
+          _rootNameController.text = title; // 루트 트리 제목 필드에 설정
+        } else {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('페이지 제목을 찾을 수 없습니다.')),
+            );
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint("Title fetch error: $e");
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('URL에 접속할 수 없습니다.')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isFetchingTitle = false;
+        });
+      }
+    }
+  }
+
   Future<String> createForest(String name, String description, String rootName, String rootUrl) async {
-    // TODO: 여기에 실제 API 호출 또는 Provider 로직 작성
-    // 예: ref.read(forestRepositoryProvider).createForest(...);
     print("Forest 생성 요청: $name / $description / $rootName / $rootUrl");
     final Forest forest = await ref.read(forestRepositoryProvider).createForest(name, description, rootName, rootUrl); 
     return forest.id;
   }
 
   void _onSubmit() async {
-    // 유효성 검사 (간단 예시)
     if (_nameController.text.isEmpty || _urlController.text.isEmpty || _rootNameController.text.isEmpty) {
-      // 에러 처리 또는 스낵바 표시
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('포레스트 이름, 루트 트리 URL 및 제목은 필수 입력 사항입니다.')),
       );
       return;
     }
 
-    // 함수 호출
-    final String newForestId = await createForest(
-      _nameController.text,
-      _descController.text,
-      _rootNameController.text,
-      _urlController.text,
-    );
+    setState(() {
+      _isLoading = true;
+    });
 
-    // GoRouter를 사용하여 다이얼로그 닫기
-    if (mounted) {
-      context.pop(newForestId); 
+    try {
+      final String newForestId = await createForest(
+        _nameController.text,
+        _descController.text,
+        _rootNameController.text,
+        _urlController.text,
+      );
+
+      if (mounted) {
+        context.pop(newForestId); 
+      }
+    } catch (e) {
+      debugPrint("생성 실패: $e");
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -113,7 +170,6 @@ class _NewForestDialogState extends ConsumerState<NewForestDialog> {
                 ),
                 const Spacer(),
                 IconButton(
-                  // 닫기 버튼도 GoRouter 사용
                   onPressed: () => context.pop(), 
                   icon: const Icon(Icons.close, color: Colors.grey),
                   padding: EdgeInsets.zero,
@@ -134,7 +190,7 @@ class _NewForestDialogState extends ConsumerState<NewForestDialog> {
             const _Label('포레스트 이름'),
             const SizedBox(height: 8),
             _StyledTextField(
-              controller: _nameController, // 컨트롤러 연결
+              controller: _nameController,
               hintText: '예: React 학습, Python 심화 등',
             ),
             
@@ -143,7 +199,7 @@ class _NewForestDialogState extends ConsumerState<NewForestDialog> {
             const _Label('포레스트 설명'),
             const SizedBox(height: 8),
             _StyledTextField(
-              controller: _descController, // 컨트롤러 연결
+              controller: _descController,
               hintText: '이 포레스트의 목적과 주제를 간단히 설명해주세요 (선택사항)',
               maxLines: 3,
             ),
@@ -175,17 +231,51 @@ class _NewForestDialogState extends ConsumerState<NewForestDialog> {
             const _Label('루트 트리 URL'),
             const SizedBox(height: 8),
             _StyledTextField(
-              controller: _urlController, // 컨트롤러 연결
+              controller: _urlController,
               hintText: 'https://example.com',
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
+            
+            // [수정] URL 정보 및 제목 가져오기 버튼 Row
             Row(
               children: [
                 Icon(CupertinoIcons.info, size: 14, color: Colors.grey[500]),
                 const SizedBox(width: 4),
-                Text(
-                  '포레스트의 시작점이 될 웹 페이지의 URL을 입력하세요',
-                  style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+                Expanded(
+                  child: Text(
+                    '포레스트의 시작점이 될 웹 페이지의 URL을 입력하세요',
+                    style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+                  ),
+                ),
+                // [추가] 제목 자동완성 버튼
+                InkWell(
+                  onTap: (_isFetchingTitle || _isLoading) ? null : _fetchWebPageTitle,
+                  borderRadius: BorderRadius.circular(4),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_isFetchingTitle)
+                          const SizedBox(
+                            width: 10, 
+                            height: 10, 
+                            child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.darkGreen)
+                          )
+                        else
+                          const Icon(Icons.auto_fix_high, size: 14, color: AppColors.darkGreen),
+                        const SizedBox(width: 4),
+                        const Text(
+                          "제목 가져오기",
+                          style: TextStyle(
+                            fontSize: 12, 
+                            fontWeight: FontWeight.bold, 
+                            color: AppColors.darkGreen
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -195,7 +285,7 @@ class _NewForestDialogState extends ConsumerState<NewForestDialog> {
             const _Label('루트 트리 제목'),
             const SizedBox(height: 8),
             _StyledTextField(
-              controller: _rootNameController, // 컨트롤러 연결
+              controller: _rootNameController,
               hintText: '웹 페이지 제목',
             ),
             const SizedBox(height: 6),
@@ -211,7 +301,7 @@ class _NewForestDialogState extends ConsumerState<NewForestDialog> {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 TextButton(
-                  onPressed: () => context.pop(), // 취소 시 닫기
+                  onPressed: () => context.pop(),
                   style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                     backgroundColor: Colors.white,
@@ -230,7 +320,7 @@ class _NewForestDialogState extends ConsumerState<NewForestDialog> {
                 ),
                 const SizedBox(width: 12),
                 TextButton(
-                  onPressed: _onSubmit, // 생성 로직 연결
+                  onPressed: _isLoading ? null : _onSubmit,
                   style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                     backgroundColor: AppColors.darkGreen,
@@ -238,13 +328,19 @@ class _NewForestDialogState extends ConsumerState<NewForestDialog> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                   ),
-                  child: const Text(
-                    '포레스트 생성',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  child: _isLoading 
+                    ? const SizedBox(
+                        width: 20, 
+                        height: 20, 
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)
+                      )
+                    : const Text(
+                        '포레스트 생성',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                 ),
               ],
             ),
@@ -255,10 +351,7 @@ class _NewForestDialogState extends ConsumerState<NewForestDialog> {
   }
 }
 
-// ------------------------------------------------------------------------
-// Helper Components
-// ------------------------------------------------------------------------
-
+// ... Helper Components (기존과 동일) ...
 class _Label extends StatelessWidget {
   final String text;
   const _Label(this.text);
@@ -279,30 +372,33 @@ class _Label extends StatelessWidget {
 class _StyledTextField extends StatelessWidget {
   final String hintText;
   final int maxLines;
-  final TextEditingController? controller; // 컨트롤러 인자 추가
+  final TextEditingController? controller;
+  final bool enabled;
 
   const _StyledTextField({
     required this.hintText,
     this.maxLines = 1,
     this.controller,
+    this.enabled = true,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: enabled ? Colors.white : Colors.grey[100],
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppColors.lineGray),
       ),
       child: CupertinoTextField(
-        controller: controller, // 연결
+        controller: controller,
+        enabled: enabled,
         placeholder: hintText,
         placeholderStyle: TextStyle(color: Colors.grey[400], fontSize: 14),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         maxLines: maxLines,
         decoration: null,
-        style: const TextStyle(fontSize: 14, color: Colors.black87),
+        style: TextStyle(fontSize: 14, color: enabled ? Colors.black87 : Colors.grey[600]),
         cursorColor: AppColors.darkGreen,
       ),
     );
