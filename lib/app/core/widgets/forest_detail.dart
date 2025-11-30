@@ -451,6 +451,7 @@ class _NodeCard extends ConsumerWidget {
 
   // [추가] 삭제 확인 및 Cascade 옵션 다이얼로그
   void _showDeleteDialog(BuildContext context, WidgetRef ref) {
+    final forestRepository = ref.read(forestRepositoryProvider);
     showDialog(
       context: context,
       builder: (dialogContext) {
@@ -507,8 +508,7 @@ class _NodeCard extends ConsumerWidget {
                   onPressed: () async {
                     try {
                       // 1. 저장소 호출하여 삭제 수행
-                      await ref.read(forestRepositoryProvider)
-                          .deleteTree(id, isCascade);
+                      await forestRepository.deleteTree(id, isCascade);
 
                       // 2. 다이얼로그 닫기
                       if (context.mounted) {

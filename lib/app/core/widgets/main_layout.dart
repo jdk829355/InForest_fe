@@ -335,6 +335,35 @@ class _Sidebar extends ConsumerWidget {
               },
             ),
           ),
+          
+          // [추가] 로그아웃 버튼
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () {
+                // TODO: 로그아웃 로직 (예: 토큰 삭제, 로그인 페이지로 이동)
+                ref.read(authRepositoryProvider).signOut();
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                child: Row(
+                  children: [
+                    Icon(Icons.logout, size: 20, color: Colors.grey[700]),
+                    const SizedBox(width: 12),
+                    Text(
+                      "로그아웃",
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.grey[700],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -508,6 +537,32 @@ class _TopBar extends ConsumerWidget {
           ),
           
           const Spacer(),
+
+          Container(
+            height: 36,
+            decoration: BoxDecoration(
+              border: Border.all(color: AppColors.lineGray),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: CupertinoButton(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              onPressed: () {},
+              child: Row(
+                children: [
+                  Icon(CupertinoIcons.doc_text, size: 16, color: Colors.black87),
+                  const SizedBox(width: 6),
+                  const Text(
+                    '포레스트 요약',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

@@ -100,12 +100,12 @@ class _NewTreeDialogState extends ConsumerState<NewTreeDialog> {
     return res.tree;
   }
 
-  Future<Tree?> _onSubmit() async {
+  Future<void> _onSubmit() async {
     if (_urlController.text.isEmpty || _nameController.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('모든 필드를 입력해주세요.')),
       );
-      return null;
+      return;
     }
 
     setState(() {
